@@ -121,13 +121,18 @@ def _render_question_definition(api_key: str) -> None:
             st.rerun()
     with col2:
         source = st.session_state.get('question_definition_source', 'html')
-        label = '🆕 HTMLから作り直す' if source == 'html' else '🆕 PDFから作り直す'
-        if st.button(label, key='rebuild_question_definition'):
-            # form_html_bytes/form_pdf_bytesは消さない。サイドバーでアップロード済みの同じ
-            # ファイルを使って再作成する（別のファイルに差し替えたい場合はサイドバーで
-            # 新しいファイルを選び直せばよい）。
-            st.session_state['question_definition'] = []
-            st.rerun()
+        if source == 'amans':
+            # 社内システム形式は定義ファイルから直接作るため「作り直す」対象のHTML/PDFが無い
+            # ——やり直す場合はサイドバーから定義ファイル・回答CSVを取り込み直す。
+            st.caption('社内システム形式で取り込んだ設問定義です。やり直す場合はサイドバーで取り込み直してください。')
+        else:
+            label = '🆕 HTMLから作り直す' if source == 'html' else '🆕 PDFから作り直す'
+            if st.button(label, key='rebuild_question_definition'):
+                # form_html_bytes/form_pdf_bytesは消さない。サイドバーでアップロード済みの同じ
+                # ファイルを使って再作成する（別のファイルに差し替えたい場合はサイドバーで
+                # 新しいファイルを選び直せばよい）。
+                st.session_state['question_definition'] = []
+                st.rerun()
 
     if confirmed:
         st.success(
@@ -815,15 +820,37 @@ def _render_raw_data_check(columns: list[str], rows: list[dict], raw_filename: s
                 preview = '、'.join(f'{k}={v}' for k, v in answered.items()) or '（全設問が空欄）'
                 st.checkbox(f'行{row_id}（{preview}）', value=True, key=f'blank_excl_{row_id}')
 
+    # 社内システム形式の取込時に検出した不整合行（列数が他と異なる＝公開前のテスト回答の
+    # 可能性が高い行、core/amans_import.py）。他の取込方法では出ない。
+    flagged_rows = [f for f in st.session_state.get('import_flagged_rows', []) if f['row_id'] < len(df)]
+    already_excluded_flagged = [f['row_id'] for f in flagged_rows if f['row_id'] in current_excluded]
+    pending_flagged = [f for f in flagged_rows if f['row_id'] not in current_excluded]
+    if flagged_rows:
+        st.divider()
+        st.markdown('##### 取込時に検出した不整合行')
+        if already_excluded_flagged:
+            st.caption(f'除外済みの行（{len(already_excluded_flagged)}件）: ' + '、'.join(f'行{r}' for r in already_excluded_flagged))
+        if pending_flagged:
+            st.caption(
+                f'{len(pending_flagged)}件の行で、列数が他の行と異なっていました（公開前のテスト回答の'
+                '可能性が高い行です）。除外する行のチェックを確認してください（初期状態は全てチェック済み＝除外）。'
+            )
+            for f in pending_flagged:
+                st.checkbox(f'行{f["row_id"]}（{f["timestamp"]}）{f["reason"]}', value=True,
+                            key=f'import_flag_excl_{f["row_id"]}')
+
     st.divider()
     if st.button('✅ この内容で除外行を確定する', type='primary', key='confirm_exclusions'):
-        excluded = set(test_selected_row_ids) | set(already_excluded_blank)
+        excluded = set(test_selected_row_ids) | set(already_excluded_blank) | set(already_excluded_flagged)
         for row_id in mojibake_candidates:
             if st.session_state.get(f'mojibake_excl_{row_id}', True):
                 excluded.add(row_id)
         for row_id in pending_blank:
             if st.session_state.get(f'blank_excl_{row_id}', True):
                 excluded.add(row_id)
+        for f in pending_flagged:
+            if st.session_state.get(f'import_flag_excl_{f["row_id"]}', True):
+                excluded.add(f['row_id'])
         st.session_state['excluded_row_ids'] = sorted(excluded)
         st.rerun()
 

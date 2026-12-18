@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import streamlit as st
 
+import llm_client
+from core.amans_import import import_amans
 from core.cross_plan import apply_grid_checks, build_grid_dataframe, gridable_questions, grid_checks_from_df
+from core.form_html import SHORT_LABEL_MODEL, propose_short_labels
 from core.ingest import read_raw_file
 from core.project import build_project, deserialize_project, serialize_project
+from core.usage_log import DEFAULT_FX_RATE, build_entry as build_log_entry, snapshot as usage_snapshot
 from ui.auth import render_logout_button
 
 # 新規プロジェクト開始時にクリアすべきsession_stateキー（APIキーは意図的に含めない）
@@ -24,6 +28,7 @@ _PROJECT_RESET_KEYS = [
     'question_definition_replace_uploader', '_loaded_question_definition_replace_id',
     'form_pdf_uploader', '_loaded_form_pdf_file_id', 'form_pdf_bytes', 'form_pdf_name',
     'form_html_uploader', '_loaded_form_html_file_id', 'form_html_bytes', 'form_html_name',
+    'amans_teigi_uploader', 'amans_data_uploader', 'amans_html_uploader', 'import_flagged_rows',
     'cross_grid_df', 'cross_grid_questions_key', 'cross_grid_version', 'cross_table_ai_version',
     'cross_table_format', 'triple_cross_specs', 'list_cross_attrs', 'list_cross_targets',
     'list_cross_sort_order', 'list_cross_ai_comment', 'cross_table_rows', 'cross_plan_confirmed',
@@ -90,6 +95,7 @@ def render_sidebar() -> dict:
     _render_form_html_upload(api_key)
     _render_form_pdf_upload(api_key)
     _render_raw_upload(api_key)
+    _render_amans_import(api_key)
 
     _sync_or_create_project()
 
@@ -207,6 +213,84 @@ def _render_raw_upload(api_key: str) -> None:
     st.session_state['raw_encoding'] = encoding
     st.session_state['excluded_row_ids'] = []
     st.rerun()
+
+
+_AMANS_RESET_KEYS = [
+    'cross_grid_df', 'cross_grid_questions_key', 'cross_grid_version', 'cross_table_rows',
+    'cross_plan_confirmed', 'triple_cross_specs', 'list_cross_attrs', 'list_cross_targets',
+    'crosstab_results', 'triple_cross_results', 'list_cross_results', 'crosstab_issues',
+    '_native_other_processed_report', '_native_other_dismissed_ids',
+]
+
+
+def _render_amans_import(api_key: str) -> None:
+    """
+    社内システム（Questionary Form Maker）形式の「定義ファイル（_teigi.csv）＋回答CSV
+    （＋任意でフォームHTML）」を取り込む（core/amans_import.py、2026-12-19）。設問定義表と
+    RAWデータを1回の操作でまとめて作る——Googleフォーム用の「フォームHTML/PDF→設問定義」
+    「RAWファイル」の2段階の取込とは別の入口。フォームHTMLを添えると、「必須」の印と
+    分岐条件（前提条件）が自動で設問定義に入る。APIキーがあれば短縮設問文・短縮選択肢も作る。
+    """
+    report = st.session_state.pop('_amans_import_report', None)
+    if report:
+        st.sidebar.success(report['summary'])
+        for w in report['warnings']:
+            st.sidebar.warning(w)
+
+    with st.sidebar.expander('🏢 社内システム形式で取り込む（定義ファイル＋回答CSV）', expanded=False):
+        st.caption(
+            '定義ファイル（_teigi.csv）と回答データ（CSV）から、設問定義表とRAWデータを一括で作ります。'
+            'フォームHTMLを添えると「必須」と分岐条件も自動で設定されます。'
+        )
+        teigi = st.file_uploader('定義ファイル（_teigi.csv）', type=['csv'], key='amans_teigi_uploader')
+        data = st.file_uploader('回答データ（CSV）', type=['csv'], key='amans_data_uploader')
+        html = st.file_uploader('フォームHTML（任意）', type=['html', 'htm'], key='amans_html_uploader')
+        if not st.button('📥 取り込む', key='amans_import_button', disabled=not (teigi and data), width='stretch'):
+            return
+
+        short_label_fn = None
+        usage_before = None
+        client = None
+        if api_key:
+            client = llm_client.make_client('Anthropic', api_key)
+            usage_before = usage_snapshot(llm_client.get_token_usage)
+            short_label_fn = lambda qs: propose_short_labels(client, qs, SHORT_LABEL_MODEL)  # noqa: E731
+        try:
+            with st.spinner('取り込んでいます...'):
+                result = import_amans(
+                    teigi.read(), data.read(), html.read().decode('utf-8', errors='replace') if html else None,
+                    short_label_fn=short_label_fn,
+                )
+        except ValueError as e:
+            st.error(f'取り込みに失敗しました: {e}')
+            return
+        if client is not None:
+            usage_after = usage_snapshot(llm_client.get_token_usage)
+            fx_rate = st.session_state.get('fx_rate', DEFAULT_FX_RATE)
+            st.session_state.setdefault('usage_log', []).append(
+                build_log_entry('短縮設問文・短縮選択肢の作成', SHORT_LABEL_MODEL, usage_before, usage_after,
+                                 fx_rate=fx_rate)
+            )
+
+        for key in _AMANS_RESET_KEYS:
+            st.session_state.pop(key, None)
+        st.session_state['question_definition'] = result['entries']
+        st.session_state['question_definition_confirmed'] = False
+        st.session_state['question_definition_source'] = 'amans'
+        st.session_state['raw_columns'] = result['columns']
+        st.session_state['raw_rows'] = result['rows']
+        st.session_state['raw_filename'] = data.name
+        st.session_state['raw_encoding'] = result['encoding']
+        st.session_state['excluded_row_ids'] = []
+        st.session_state['import_flagged_rows'] = result['flagged']
+        summary = (
+            f'「{result["title"]}」を取り込みました: 設問{result["n_questions"]}件・回答{result["n_rows"]}件'
+            + (f'・前提条件{result["n_conditions"]}件（フォームHTMLから自動設定）' if result['html_used'] else '')
+            + (f'。列数が異なる行{len(result["flagged"])}件はタブ1で確認してください。' if result['flagged'] else '。')
+            + ' プロジェクト名を入力するとプロジェクトとして保存できます。'
+        )
+        st.session_state['_amans_import_report'] = {'summary': summary, 'warnings': result['warnings']}
+        st.rerun()
 
 
 def _render_project_file_actions(api_key: str) -> None:
