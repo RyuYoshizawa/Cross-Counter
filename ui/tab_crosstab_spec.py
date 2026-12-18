@@ -277,8 +277,8 @@ def _render_cross_table(questions: list[dict]) -> list[dict]:
         return []
 
     st.caption(
-        f'{len(cross_rows)}件の集計が指定されています。グラフ列は空欄（グラフなし）または'
-        f'「{"/".join(GRAPH_CHOICES)}」のいずれかを入力してください。AIコメント列のチェックを'
+        f'{len(cross_rows)}件の集計が指定されています。グラフ列はセルをクリックして、プルダウンから'
+        f'「{"/".join(GRAPH_CHOICES)}」のいずれかを選んでください（空欄はグラフなし）。AIコメント列のチェックを'
         '外すと、その行はAI分析（属性間の差異の指摘）を作成しません（GT行にはAIコメントは'
         '作成されないため、チェックの有無は影響しません）。'
     )
@@ -293,7 +293,7 @@ def _render_cross_table(questions: list[dict]) -> list[dict]:
 
     table_df = pd.DataFrame([
         {
-            '属性設問': r['attr_label'] or 'GT', '対象設問': r['target_label'], 'グラフ': r['graph'],
+            '属性設問': r['attr_label'] or 'GT', '対象設問': r['target_label'], 'グラフ': r['graph'] or None,
             'AIコメント': r.get('ai_comment', True),
         }
         for r in cross_rows
@@ -307,6 +307,11 @@ def _render_cross_table(questions: list[dict]) -> list[dict]:
         table_df, width='stretch', hide_index=True, disabled=['属性設問', '対象設問'],
         column_config={
             '属性設問': st.column_config.TextColumn('属性設問', pinned=True),
+            # グラフ種別はプルダウンで選ぶ（当初は手入力のテキスト欄で、指定の仕方が分かりにくいという
+            # 指摘を受けて変更、2026-12-19）。SelectboxColumnは「同じ表の他の空欄セルが"None"と
+            # 表示される」既知の不具合がある（SPEC 6節）が、この表の他のテキスト列（属性設問・
+            # 対象設問）は常に値が入っていて空欄セルが無いため影響しない。空欄＝グラフなし。
+            'グラフ': st.column_config.SelectboxColumn('グラフ', options=GRAPH_CHOICES, required=False),
             'AIコメント': st.column_config.CheckboxColumn('AIコメント'),
         },
         key=f'cross_table_editor_{hash(rows_signature)}_{ai_version}',
