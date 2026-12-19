@@ -13,7 +13,11 @@ import pandas as pd
 from core.question_definition import FORMAT_FA, FORMAT_MA, FORMAT_SA
 
 GT_ROW_ID = '__GT__'
-GRAPH_CHOICES = ['縦棒', '横棒', '円', '帯', '折れ線']
+# 「AIに任せる」は、実装済みのグラフ形式の中から自動で選ぶ指定（2026-12-19）。現状は
+# resolve_auto_graphが設問の種類だけを見て決めるルール判定で、LLMは呼ばない——実装済みの形式が
+# 少ない（GT行の横棒のみ）うちは選択の余地がほぼ無いため。形式が増えた際にここを拡張する。
+GRAPH_AUTO = 'AIに任せる'
+GRAPH_CHOICES = ['縦棒', '横棒', '円', '帯', '折れ線', GRAPH_AUTO]
 _META_COLUMNS = ('ID', '短縮設問文')
 
 _FORMAT_SUFFIX = {FORMAT_SA: '|S', FORMAT_MA: '|M', FORMAT_FA: '|F'}
@@ -121,6 +125,15 @@ def validate_triple_cross(specs: list[dict], questions: list[dict]) -> list[str]
             if value not in valid_labels:
                 warnings.append(f'トリプルクロス指定表{i}行目: {label}「{value}」に一致する設問が見つかりません。')
     return warnings
+
+
+def resolve_auto_graph(result: dict) -> str:
+    """
+    「AIに任せる」指定の行について、実際に使うグラフ形式を返す。現状実装済みなのはGT行（単純
+    集計）の横棒グラフだけなので、GT行は常に横棒、クロス集計行は（未実装のため）横棒を返す
+    ——呼び出し側（ui/tab_charts.py）がクロス集計の未実装を別途案内する。
+    """
+    return '横棒'
 
 
 def validate_cross_table_graphs(cross_rows: list[dict]) -> list[str]:

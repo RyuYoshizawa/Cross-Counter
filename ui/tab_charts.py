@@ -13,6 +13,7 @@ from __future__ import annotations
 import streamlit as st
 
 from core.charts import build_bar_chart
+from core.cross_plan import GRAPH_AUTO, resolve_auto_graph
 
 _GRAPH_NONE_LABELS = ('', 'なし')
 
@@ -37,6 +38,10 @@ def render() -> None:
 
         title = f"{r['target_label']}（GT）" if r['is_gt'] else f"{r['attr_label']} × {r['target_label']}"
         st.markdown(f'##### {title}')
+        if graph == GRAPH_AUTO:
+            graph = resolve_auto_graph(r)
+            if r['is_gt']:
+                st.caption(f'「{GRAPH_AUTO}」の指定により、グラフ形式として「{graph}」を選びました。')
 
         if r['is_gt']:
             if graph != '横棒':
@@ -48,7 +53,7 @@ def render() -> None:
             _png_download_button(fig, i)
         else:
             st.caption(
-                f'属性×対象のクロス集計のグラフ（指定: {graph}）は未実装です。'
+                f'属性×対象のクロス集計のグラフ（指定: {r.get("graph", "")}）は未実装です。'
                 '現状はGT行（単純集計）の横棒グラフのみ対応しています。次のステップで実装予定です。'
             )
         st.divider()
