@@ -55,7 +55,18 @@ def render() -> None:
 
 
 def _png_download_button(fig, index: int) -> None:
-    png_bytes = fig.to_image(format='png', scale=2)
+    # PNGへの変換（kaleido 1.x）は別途Chrome/Chromiumが必要で、Streamlit Cloudには無い——
+    # 変換に失敗してもグラフ表示自体は止めない（以前はここで例外が上がりグラフタブ全体が
+    # エラー表示になった、2026-12-19）。代替として、グラフ右上のメニューのカメラアイコンから
+    # ブラウザ側でPNG保存できる。
+    try:
+        png_bytes = fig.to_image(format='png', scale=2)
+    except Exception:  # noqa: BLE001
+        st.caption(
+            'PNGダウンロードボタンは、この環境では画像変換に必要なChromeが無いため表示できません。'
+            'グラフ右上のメニュー（カメラのアイコン）からPNG保存できます。'
+        )
+        return
     st.download_button(
         '🖼️ PNGダウンロード', data=png_bytes, file_name=f'chart_{index + 1:02d}.png',
         mime='image/png', key=f'download_png_{index}',
