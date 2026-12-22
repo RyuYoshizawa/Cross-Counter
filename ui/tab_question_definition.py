@@ -382,6 +382,9 @@ def _render_condition_review(entries: list[dict]) -> None:
                 else:
                     hint = f'対象回答が未設定の場合は前提条件なし（n変化のメモ: {note}）' if note else \
                         '対象回答が未設定の場合は前提条件なし'
+                    if entry.get('eligible_col'):
+                        hint = (f'分岐ファイルから自動設定済み（{entry.get("eligible_note", "")}）。'
+                                '下で条件を設定すると、そちらを優先します')
                     title_col, hint_col = st.columns([2, 3], gap='xxsmall')
                     with title_col:
                         st.markdown(f'**{title}**')

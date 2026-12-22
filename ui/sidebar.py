@@ -240,11 +240,13 @@ def _render_amans_import(api_key: str) -> None:
     with st.sidebar.expander('🏢 社内システム形式で取り込む（定義ファイル＋回答CSV）', expanded=False):
         st.caption(
             '定義ファイル（_teigi.csv）と回答データ（CSV）から、設問定義表とRAWデータを一括で作ります。'
-            'フォームHTMLを添えると「必須」と分岐条件も自動で設定されます。'
+            'フォームHTMLを添えると「必須」と分岐条件も自動で設定されます。新システム（qfm）の調査は、'
+            '分岐ファイル（_flow.json）を添えると、回答者ごとの対象者数と回答率まで正確になります。'
         )
         teigi = st.file_uploader('定義ファイル（_teigi.csv）', type=['csv'], key='amans_teigi_uploader')
         data = st.file_uploader('回答データ（CSV）', type=['csv'], key='amans_data_uploader')
         html = st.file_uploader('フォームHTML（任意）', type=['html', 'htm'], key='amans_html_uploader')
+        flow = st.file_uploader('分岐ファイル（_flow.json、任意・qfm用）', type=['json'], key='amans_flow_uploader')
         if not st.button('📥 取り込む', key='amans_import_button', disabled=not (teigi and data), width='stretch'):
             return
 
@@ -260,6 +262,7 @@ def _render_amans_import(api_key: str) -> None:
                 result = import_amans(
                     teigi.read(), data.read(), html.read().decode('utf-8', errors='replace') if html else None,
                     short_label_fn=short_label_fn,
+                    flow_text=flow.read().decode('utf-8', errors='replace') if flow else None,
                 )
         except ValueError as e:
             st.error(f'取り込みに失敗しました: {e}')
@@ -286,6 +289,7 @@ def _render_amans_import(api_key: str) -> None:
         summary = (
             f'「{result["title"]}」を取り込みました: 設問{result["n_questions"]}件・回答{result["n_rows"]}件'
             + (f'・前提条件{result["n_conditions"]}件（フォームHTMLから自動設定）' if result['html_used'] else '')
+            + (f'・分岐のある設問{result["n_conditions"]}件（分岐ファイルから回答者ごとに判定）' if result['flow_used'] else '')
             + (f'。列数が異なる行{len(result["flagged"])}件はタブ1で確認してください。' if result['flagged'] else '。')
             + ' プロジェクト名を入力するとプロジェクトとして保存できます。'
         )

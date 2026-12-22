@@ -111,6 +111,11 @@ def _eligible_total(df: pd.DataFrame, target_entry: dict, by_id: dict[str, dict]
     condition_id = target_entry.get('condition_entry_id')
     condition_values = target_entry.get('condition_values') or []
     if not condition_id or not condition_values:
+        # 人が前提条件を設定していなければ、新システムqfmの分岐ファイルから求めた行ごとの対象判定
+        # （RAWの隠し列、core/qfm_flow.py）があればそれを数える
+        flag_col = target_entry.get('eligible_col')
+        if flag_col and flag_col in df.columns:
+            return int(df[flag_col].fillna(False).astype(bool).sum()), None
         return len(df), None
     condition_entry = by_id.get(condition_id)
     condition_col = entry_to_col.get(condition_id) if condition_entry else None
@@ -130,6 +135,8 @@ def _condition_label(target_entry: dict, by_id: dict[str, dict]) -> str | None:
     condition_id = target_entry.get('condition_entry_id')
     condition_values = target_entry.get('condition_values') or []
     if not condition_id or not condition_values:
+        if target_entry.get('eligible_col') and target_entry.get('eligible_note'):
+            return f'回答条件あり: {target_entry["eligible_note"]}'
         return None
     gate_entry = by_id.get(condition_id)
     gate_label = (gate_entry['short_question'] or gate_entry['question_text']) if gate_entry else '（対応する設問なし）'
